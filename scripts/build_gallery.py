@@ -32,17 +32,30 @@ def natural_key(name: str):
             for part in re.split(r"(\d+)", name)]
 
 def parse_folder(name: str):
+    # Date-led album names retain the precise date; year-only names do not
+    # claim a month or day. A trailing year is convenient for historic albums.
     match = re.fullmatch(r"(\d{4})-(\d{2})(?:-(\d{2}))?[-_ ]+(.+)", name)
-    if not match:
-        raise ValueError(f"Albumordner muss YYYY-MM-Name oder YYYY-MM-DD-Name heißen: {name}")
-    year, month = int(match[1]), int(match[2])
-    day = int(match[3]) if match[3] else 1
-    stamp = date(year, month, day)
-    title = re.sub(r"[-_]+", " ", match[4]).strip()
+    if match:
+        year, month = int(match[1]), int(match[2])
+        day = int(match[3]) if match[3] else 1
+        stamp = date(year, month, day)
+        title = match[4]
+        label = (f"{day}. " if match[3] else "") + f"{MONTHS[month-1]} {year}"
+    else:
+        prefix = re.fullmatch(r"(\d{4})[-_ ]+(.+)", name)
+        suffix = re.fullmatch(r"(.+?)[-_ ]+(\d{4})", name)
+        if prefix:
+            year, title = int(prefix[1]), prefix[2]
+        elif suffix:
+            title, year = suffix[1], int(suffix[2])
+        else:
+            raise ValueError(f"Albumordner benötigt ein Jahr: {name}")
+        stamp = date(year, 1, 1)
+        label = str(year)
+    title = re.sub(r"[-_]+", " ", title).strip()
     if not title:
         raise ValueError(f"Albumname fehlt: {name}")
     title = KNOWN_TITLES.get(title.casefold().replace(" ", ""), title)
-    label = (f"{day}. " if match[3] else "") + f"{MONTHS[month-1]} {year}"
     raw_slug = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii").lower()
     slug = re.sub(r"[^a-z0-9]+", "-", raw_slug).strip("-")[:70]
     slug += "-" + hashlib.sha256(name.encode("utf-8")).hexdigest()[:10]
@@ -139,7 +152,11 @@ def main():
                 print(f"HINWEIS: {directory.name}: nicht unterstützte Formate: " + ", ".join(p.name for p in unsupported), file=sys.stderr)
             if not photos:
                 continue
-            stamp,title,label,slug=parse_folder(directory.name)
+            try:
+                stamp,title,label,slug=parse_folder(directory.name)
+            except ValueError as exc:
+                print(f"WARNUNG: Album übersprungen: {exc}", file=sys.stderr)
+                continue
             output_dir=OUT/"assets"/"fotoalben"/slug
             generated=[]
             for idx, photo in enumerate(photos, 1):
@@ -157,3 +174,4 @@ def main():
 
 if __name__=="__main__":
     main()
+
